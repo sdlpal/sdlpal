@@ -524,17 +524,17 @@ PAL_UpdateMoveDrawCost(
 {
    if (s_dwAvgMoveDrawMs == 0)
    {
-      s_dwAvgMoveDrawMs = dwDrawMs;
+      s_dwAvgMoveDrawMs = dwDrawMs > 36 ? 36 : dwDrawMs;
    }
    else
    {
       s_dwAvgMoveDrawMs = (s_dwAvgMoveDrawMs * 3 + dwDrawMs + 2) / 4;
    }
-   if (!s_fMoveInterpThrottled && s_dwAvgMoveDrawMs > 44)
+   if (!s_fMoveInterpThrottled && s_dwAvgMoveDrawMs > 54)
    {
       s_fMoveInterpThrottled = TRUE;
    }
-   else if (s_fMoveInterpThrottled && s_dwAvgMoveDrawMs <= 34)
+   else if (s_fMoveInterpThrottled && s_dwAvgMoveDrawMs <= 42)
    {
       s_fMoveInterpThrottled = FALSE;
    }
@@ -641,7 +641,7 @@ PAL_MoveInterpPresent(
        !VIDEO_IsShaking() &&
        (!fAbortOnKeys || !(g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)) &&
        (iVpDX != 0 || iVpDY != 0) && abs(iVpDX) <= 48 && abs(iVpDY) <= 24 &&
-       SDL_GetTicks() - lpState->dwFrameStart < 25 &&
+       SDL_GetTicks() - lpState->dwFrameStart < 35 &&
        !s_fMoveInterpThrottled)
    {
       PAL_POS currViewport = gpGlobals->viewport;
