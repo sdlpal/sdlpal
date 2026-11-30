@@ -25,6 +25,9 @@
 volatile PALINPUTSTATE   g_InputState;
 #if PAL_HAS_JOYSTICKS
 static SDL_Joystick     *g_pJoy = NULL;
+#if SDL_VERSION_ATLEAST(3,0,0)
+static SDL_Gamepad      *g_pGamepad = NULL;
+#endif
 #endif
 
 #if !SDL_VERSION_ATLEAST(2,0,0)
@@ -113,22 +116,76 @@ PAL_DetectJoystick(
 #if SDL_VERSION_ATLEAST(3,0,0)
     int numjoysticks;
     SDL_JoystickID* joysticks = SDL_GetJoysticks(&numjoysticks);
+    //
+    // Close previously opened devices before re-detecting (hotplug).
+    //
+    if (g_pGamepad != NULL) { SDL_CloseGamepad(g_pGamepad); g_pGamepad = NULL; }
+    if (g_pJoy != NULL) { SDL_CloseJoystick(g_pJoy); g_pJoy = NULL; }
     if (numjoysticks > 0 && g_fUseJoystick)
     {
         int i;
         for (i = 0; i < numjoysticks; i++)
         {
             SDL_JoystickID instance_id = joysticks[i];
-            if (PAL_IS_VALID_JOYSTICK(SDL_GetJoystickNameForID(instance_id)))
+            if (!PAL_IS_VALID_JOYSTICK(SDL_GetJoystickNameForID(instance_id)))
             {
-                g_pJoy = SDL_OpenJoystick(instance_id);
-                break;
+                continue;
+            }
+            //
+            // Prefer the GameController (Gamepad) API: SDL ships a built-in
+            // mapping database so A/B/X/Y/dpad/shoulders map consistently
+            // across devices, instead of the raw & unreliable joystick
+            // button numbering.
+            //
+            if (SDL_IsGamepad(instance_id))
+            {
+                SDL_Gamepad *pad = SDL_OpenGamepad(instance_id);
+                if (pad != NULL)
+                {
+                    SDL_Joystick *j = SDL_GetGamepadJoystick(pad);
+                    //
+                    // Skip devices without any axis (e.g. a TV's built-in keypad
+                    // exposed as a gamepad): they would shadow the real gamepad.
+                    //
+                    if (SDL_GetNumJoystickAxes(j) > 0)
+                    {
+                        g_pGamepad = pad;
+                        UTIL_LogOutput(LOGLEVEL_DEBUG, "PAL_DetectJoystick: opened gamepad '%s' (%d axes, %d hats, %d buttons)\n",
+                            SDL_GetGamepadName(g_pGamepad),
+                            SDL_GetNumJoystickAxes(j), SDL_GetNumJoystickHats(j),
+                            SDL_GetNumJoystickButtons(j));
+                        break;
+                    }
+                    SDL_CloseGamepad(pad);
+                }
+            }
+            //
+            // Fallback: device is not recognized as a gamepad.
+            //
+            {
+                SDL_Joystick *js = SDL_OpenJoystick(instance_id);
+                if (js != NULL)
+                {
+                    if (SDL_GetNumJoystickAxes(js) > 0)
+                    {
+                        g_pJoy = js;
+                        break;
+                    }
+                    SDL_CloseJoystick(js);
+                }
             }
         }
-        UTIL_LogOutput(LOGLEVEL_DEBUG, "PAL_DetectJoystick: %d joysticks found; choose %s\n", numjoysticks, SDL_GetJoystickName(g_pJoy));
-        UTIL_LogOutput(LOGLEVEL_DEBUG, "This joystick has %d axes, %d hats, %d balls, and %d buttons\n",
-            SDL_GetNumJoystickAxes(g_pJoy), SDL_GetNumJoystickHats(g_pJoy),
-            SDL_GetNumJoystickBalls(g_pJoy), SDL_GetNumJoystickButtons(g_pJoy));
+        if (g_pGamepad == NULL && g_pJoy != NULL)
+        {
+            UTIL_LogOutput(LOGLEVEL_DEBUG, "PAL_DetectJoystick: %d joysticks found; choose %s\n", numjoysticks, SDL_GetJoystickName(g_pJoy));
+            UTIL_LogOutput(LOGLEVEL_DEBUG, "This joystick has %d axes, %d hats, %d balls, and %d buttons\n",
+                SDL_GetNumJoystickAxes(g_pJoy), SDL_GetNumJoystickHats(g_pJoy),
+                SDL_GetNumJoystickBalls(g_pJoy), SDL_GetNumJoystickButtons(g_pJoy));
+        }
+        else if (g_pGamepad == NULL && g_pJoy == NULL)
+        {
+            UTIL_LogOutput(LOGLEVEL_DEBUG, "PAL_DetectJoystick: %d joysticks found but none opened\n", numjoysticks);
+        }
     }
 #else
     if (SDL_NumJoysticks() > 0 && g_fUseJoystick)
@@ -727,18 +784,205 @@ PAL_JoystickEventFilter(
        break;
    }
 
-   case SDL_JOYBUTTONDOWN:
+#if SDL_VERSION_ATLEAST(3,0,0)
+   case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
       //
-      // Pressed the joystick button
+      // Standardized gamepad button mapping (works for any controller SDL
+      // recognizes: Xbox / PlayStation / Switch Pro / etc.).
       //
-      switch (lpEvent->jbutton.button & 1)
+      switch (lpEvent->gbutton.button)
+      {
+      case SDL_GAMEPAD_BUTTON_SOUTH:          // A: confirm
+         PAL_KeyDown(kKeySearch, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_EAST:           // B: cancel / menu
+         PAL_KeyDown(kKeyMenu, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_WEST:           // X: status
+         PAL_KeyDown(kKeyStatus, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_NORTH:          // Y: repeat
+         PAL_KeyDown(kKeyRepeat, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_BACK:
+         PAL_KeyDown(kKeyMenu, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_START:
+         PAL_KeyDown(kKeySearch, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_RIGHT_STICK:      // R3: strongest attack (F)
+         PAL_KeyDown(kKeyForce, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_LEFT_STICK:       // L3: auto battle (A)
+         PAL_KeyDown(kKeyAuto, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+         PAL_KeyDown(kKeyPgUp, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+         PAL_KeyDown(kKeyPgDn, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_DPAD_UP:
+         PAL_KeyDown(kKeyUp, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+         PAL_KeyDown(kKeyDown, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+         PAL_KeyDown(kKeyLeft, FALSE);
+         break;
+      case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+         PAL_KeyDown(kKeyRight, FALSE);
+         break;
+      default:
+         break;
+      }
+      break;
+
+   case SDL_EVENT_GAMEPAD_BUTTON_UP:
+      switch (lpEvent->gbutton.button)
+      {
+      case SDL_GAMEPAD_BUTTON_SOUTH:    PAL_KeyUp(kKeySearch); break;
+      case SDL_GAMEPAD_BUTTON_EAST:     PAL_KeyUp(kKeyMenu);   break;
+      case SDL_GAMEPAD_BUTTON_WEST:     PAL_KeyUp(kKeyStatus); break;
+      case SDL_GAMEPAD_BUTTON_NORTH:    PAL_KeyUp(kKeyRepeat); break;
+      case SDL_GAMEPAD_BUTTON_BACK:     PAL_KeyUp(kKeyMenu);   break;
+      case SDL_GAMEPAD_BUTTON_START:    PAL_KeyUp(kKeySearch); break;
+      case SDL_GAMEPAD_BUTTON_RIGHT_STICK: PAL_KeyUp(kKeyForce); break;
+      case SDL_GAMEPAD_BUTTON_LEFT_STICK:  PAL_KeyUp(kKeyAuto);  break;
+      case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  PAL_KeyUp(kKeyPgUp); break;
+      case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: PAL_KeyUp(kKeyPgDn); break;
+      case SDL_GAMEPAD_BUTTON_DPAD_UP:    PAL_KeyUp(kKeyUp);    break;
+      case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  PAL_KeyUp(kKeyDown);  break;
+      case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  PAL_KeyUp(kKeyLeft);  break;
+      case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: PAL_KeyUp(kKeyRight); break;
+      default: break;
+      }
+      break;
+
+   case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+      //
+      // Left stick: axis 0 = X, axis 1 = Y. Feeds the same axis state used
+      // by PAL_UpdateJoyStickState() so movement stays consistent with the
+      // dpad / hat handling.
+      //
+      g_InputState.joystickNeedUpdate = TRUE;
+      switch (lpEvent->gaxis.axis)
       {
       case 0:
-         g_InputState.dwKeyPress |= kKeyMenu;
+         if (lpEvent->gaxis.value > 3200)       { g_InputState.axisX = 1; }
+         else if (lpEvent->gaxis.value < -3200) { g_InputState.axisX = -1; }
+         else                                    { g_InputState.axisX = 0; }
          break;
-
       case 1:
-         g_InputState.dwKeyPress |= kKeySearch;
+         if (lpEvent->gaxis.value > 3200)       { g_InputState.axisY = 1; }
+         else if (lpEvent->gaxis.value < -3200) { g_InputState.axisY = -1; }
+         else                                    { g_InputState.axisY = 0; }
+         break;
+      case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:        // LT: defend (D)
+         {
+            static BOOL bLTPressed = FALSE;
+            BOOL now = (lpEvent->gaxis.value > 16384);
+            if (now && !bLTPressed)       { PAL_KeyDown(kKeyDefend, FALSE); }
+            else if (!now && bLTPressed)  { PAL_KeyUp(kKeyDefend); }
+            bLTPressed = now;
+         }
+         break;
+      case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:       // RT: use item (E)
+         {
+            static BOOL bRTPressed = FALSE;
+            BOOL now = (lpEvent->gaxis.value > 16384);
+            if (now && !bRTPressed)       { PAL_KeyDown(kKeyUseItem, FALSE); }
+            else if (!now && bRTPressed)  { PAL_KeyUp(kKeyUseItem); }
+            bRTPressed = now;
+         }
+         break;
+      }
+      break;
+#endif
+
+   case SDL_JOYBUTTONDOWN:
+      //
+      // Pressed a joystick button (fallback for devices NOT recognized as
+      // a gamepad). Uses the de-facto standard raw button layout. If a
+      // gamepad is already active, skip to avoid double-triggering.
+      //
+#if SDL_VERSION_ATLEAST(3,0,0)
+      if (g_pGamepad != NULL)
+      {
+         break;
+      }
+#endif
+      switch (lpEvent->jbutton.button)
+      {
+      case 0:
+         PAL_KeyDown(kKeySearch, FALSE);   // A: confirm
+         break;
+      case 1:
+         PAL_KeyDown(kKeyMenu, FALSE);     // B: cancel
+         break;
+      case 2:
+         PAL_KeyDown(kKeyStatus, FALSE);   // X
+         break;
+      case 3:
+         PAL_KeyDown(kKeyRepeat, FALSE);   // Y
+         break;
+      case 4:
+         PAL_KeyDown(kKeyPgUp, FALSE);     // LB
+         break;
+      case 5:
+         PAL_KeyDown(kKeyPgDn, FALSE);     // RB
+         break;
+      case 6:
+         PAL_KeyDown(kKeyMenu, FALSE);     // Select
+         break;
+      case 7:
+         PAL_KeyDown(kKeySearch, FALSE);   // Start
+         break;
+      default:
+         break;
+      }
+      break;
+
+   case SDL_JOYBUTTONUP:
+      //
+      // Released a joystick button: keep the key state paired with DOWN so
+      // that keys are not left stuck, and so directional keys keep driving
+      // movement while they are held.
+      //
+#if SDL_VERSION_ATLEAST(3,0,0)
+      if (g_pGamepad != NULL)
+      {
+         break;
+      }
+#endif
+      switch (lpEvent->jbutton.button)
+      {
+      case 0:
+         PAL_KeyUp(kKeySearch);
+         break;
+      case 1:
+         PAL_KeyUp(kKeyMenu);
+         break;
+      case 2:
+         PAL_KeyUp(kKeyStatus);
+         break;
+      case 3:
+         PAL_KeyUp(kKeyRepeat);
+         break;
+      case 4:
+         PAL_KeyUp(kKeyPgUp);
+         break;
+      case 5:
+         PAL_KeyUp(kKeyPgDn);
+         break;
+      case 6:
+         PAL_KeyUp(kKeyMenu);
+         break;
+      case 7:
+         PAL_KeyUp(kKeySearch);
+         break;
+      default:
          break;
       }
       break;
