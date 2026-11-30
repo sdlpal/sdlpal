@@ -177,3 +177,8 @@
 # AudioDevice: The ID of audio device to use. Only supported when compiled with SDL2. If this
 #              item is set to a negative value (default), the default audio device will be used.
 #AudioDevice=-1
+
+# SmoothMovement: Enables 4-step draw-time movement interpolation (~30 FPS) for map walking,
+#                 scripted walking, riding/boating and camera panning while keeping the
+#                 underlying 10 Hz game logic unchanged. Defaults to 0 (original stepping).
+#SmoothMovement=0

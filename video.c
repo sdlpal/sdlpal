@@ -1390,6 +1390,14 @@ VIDEO_ShakeScreen(
    g_wShakeLevel = wShakeLevel;
 }
 
+BOOL
+VIDEO_IsShaking(
+   VOID
+)
+{
+   return g_wShakeTime != 0;
+}
+
 VOID
 VIDEO_SwitchScreen(
    WORD           wSpeed

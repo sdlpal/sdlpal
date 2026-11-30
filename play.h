@@ -56,6 +56,35 @@ PAL_StartFrame(
    VOID
 );
 
+#define PAL_MOVE_INTERP_MAX_PARTY   6
+#define PAL_MOVE_INTERP_MAX_EVENTS  256
+
+typedef struct tagPAL_MOVE_INTERP
+{
+   BOOL   fActive;
+   DWORD  dwFrameStart;
+   WORD   wPrevScene;
+   int    iPrevVpX, iPrevVpY;
+   int    iPrevPartyCount;
+   int    iPrevPartyWX[PAL_MOVE_INTERP_MAX_PARTY];
+   int    iPrevPartyWY[PAL_MOVE_INTERP_MAX_PARTY];
+   int    iEvtFirst, iEvtCount;
+   SHORT  rgPrevEvtX[PAL_MOVE_INTERP_MAX_EVENTS];
+   SHORT  rgPrevEvtY[PAL_MOVE_INTERP_MAX_EVENTS];
+   BYTE   rgPrevEvtVis[PAL_MOVE_INTERP_MAX_EVENTS];
+} PAL_MOVE_INTERP;
+
+VOID
+PAL_MoveInterpBegin(
+   PAL_MOVE_INTERP *lpState
+);
+
+BOOL
+PAL_MoveInterpPresent(
+   const PAL_MOVE_INTERP *lpState,
+   BOOL                   fAbortOnKeys
+);
+
 VOID
 PAL_WaitForKey(
    WORD      wTimeOut
