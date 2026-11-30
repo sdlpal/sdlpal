@@ -361,6 +361,16 @@ PAL_SceneDrawSprites(
    }
 }
 
+static BOOL              g_fSceneInterpolating = FALSE;
+
+VOID
+PAL_SetSceneInterpolating(
+   BOOL             fInterpolating
+)
+{
+   g_fSceneInterpolating = fInterpolating;
+}
+
 VOID
 PAL_ApplyWave(
    SDL_Surface         *lpSurface
@@ -386,15 +396,21 @@ PAL_ApplyWave(
    LPBYTE               p;
    BYTE                 buf[320];
 
-   gpGlobals->wScreenWave += gpGlobals->sWaveProgression;
+   if (!g_fSceneInterpolating)
+   {
+      gpGlobals->wScreenWave += gpGlobals->sWaveProgression;
+   }
 
    if (gpGlobals->wScreenWave == 0 || gpGlobals->wScreenWave >= 256)
    {
       //
       // No need to wave the screen
       //
-      gpGlobals->wScreenWave = 0;
-      gpGlobals->sWaveProgression = 0;
+      if (!g_fSceneInterpolating)
+      {
+         gpGlobals->wScreenWave = 0;
+         gpGlobals->sWaveProgression = 0;
+      }
       return;
    }
 
@@ -418,7 +434,10 @@ PAL_ApplyWave(
 
    if (VIDEO_GPU_ApplyWave(lpSurface, wave, index))
    {
-      index = (index + 1) % 32;
+      if (!g_fSceneInterpolating)
+      {
+         index = (index + 1) % 32;
+      }
       return;
    }
 
@@ -452,7 +471,10 @@ PAL_ApplyWave(
       p += lpSurface->pitch;
    }
 
-   index = (index + 1) % 32;
+   if (!g_fSceneInterpolating)
+   {
+      index = (index + 1) % 32;
+   }
 }
 
 VOID
