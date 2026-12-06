@@ -34,6 +34,10 @@ import androidx.appcompat.widget.AppCompatSpinner;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.Toolbar;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.Insets;
+import androidx.core.view.OnApplyWindowInsetsListener;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.CompoundButton;
@@ -135,6 +139,28 @@ public class SettingsActivity extends AppCompatActivity {
         Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         toolbar.setSubtitle(getResources().getString(R.string.title_settings) + " (" + getGitRevision() + ")");
+
+        // Android 15 and later lay the activity out behind the navigation bar, so the last row
+        // of the settings page (Default/Restore/Finish) can end up under it: visible, but
+        // impossible to tap.  Pad the scrollable content with the navigation bar inset rather
+        // than a fixed height, so that the bar in whichever position it occupies (bottom in
+        // portrait, a side in landscape) is always avoided, gesture navigation keeps nearly the
+        // whole screen, and older Android versions -- where the window still stops in front of
+        // the bar and dispatches no inset at all -- are left exactly as they were.
+        final View scroll = findViewById(R.id.svParent);
+        final int scrollPaddingLeft = scroll.getPaddingLeft();
+        final int scrollPaddingTop = scroll.getPaddingTop();
+        final int scrollPaddingRight = scroll.getPaddingRight();
+        final int scrollPaddingBottom = scroll.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(scroll, new OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsetsCompat onApplyWindowInsets(View view, WindowInsetsCompat insets) {
+                final Insets navigationBar = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                view.setPadding(scrollPaddingLeft + navigationBar.left, scrollPaddingTop,
+                        scrollPaddingRight + navigationBar.right, scrollPaddingBottom + navigationBar.bottom);
+                return insets;
+            }
+        });
 
         findViewById(R.id.edFolder).setFocusable(false);
 
