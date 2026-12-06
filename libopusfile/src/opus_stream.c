@@ -27,6 +27,14 @@
 #if defined(_WIN32)
 # include <io.h>
 #endif
+/* bionic exports fseeko/ftello at API >= 21, but when _FILE_OFFSET_BITS=64 on a
+   32-bit target the headers only declare the renamed (64-bit) variants from
+   API 24 onward.  Provide the declarations here so the build keeps working on
+   the project's API 21 minimum without changing the selected symbol. */
+#if defined(__ANDROID__) && defined(__USE_FILE_OFFSET64) && __ANDROID_API__ < 24
+extern int fseeko(FILE *__fp, off_t __offset, int __whence);
+extern off_t ftello(FILE *__fp);
+#endif
 
 typedef struct OpusMemStream OpusMemStream;
 
