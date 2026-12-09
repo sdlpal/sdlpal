@@ -26,6 +26,7 @@
 #include "sdl_compat.h"
 
 #import "SDLPal_AppDelegate.h"
+#import "SettingsTableViewController.h"
 
 #ifdef main
 #undef main
@@ -139,9 +140,8 @@ int sdlpal_main(int argc, char **argv)
         self.isInGame = NO;
         
         self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-        UIStoryboard *sb = [UIStoryboard storyboardWithName:@"Settings" bundle:nil];
-        UIViewController *vc = [sb instantiateInitialViewController];
-        self.window.rootViewController = vc;
+        SettingsTableViewController *vc = [[SettingsTableViewController alloc] initWithStyle:UITableViewStyleGrouped];
+        self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
         [self.window makeKeyAndVisible];
     }else{
         [self launchGame];

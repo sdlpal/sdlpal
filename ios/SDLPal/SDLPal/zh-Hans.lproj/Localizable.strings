@@ -14,3 +14,45 @@
 "MIDI Synthesizer" = "MIDI合成器";
 "OPL Chip" = "OPL芯片";
 "SoundBank" = "音色库";
+
+/* Settings UI (built in SettingsTableViewController.m) */
+"General" = "通用";
+"Localization" = "字体及语言设置";
+"Display" = "显示设置";
+"Filter" = "滤镜";
+"Audio" = "音频设置";
+"Logging" = "日志记录设置";
+
+"Discard" = "撤销";
+"Confirm" = "确定";
+
+"Game Resource" = "游戏资源";
+"iTunes File Sharing" = "iTunes 文件分享";
+
+"Localization File" = "语言文件";
+"Font File" = "字体文件";
+
+"Touch Overlay" = "启用触屏辅助";
+"Keep Aspect" = "保持纵横比";
+"Texture Width" = "纹理宽度";
+"Texture Height" = "纹理高度";
+"Smooth Scaling" = "平滑缩放";
+"GPU Rendering" = "用 GPU 渲染";
+"GPU Filter" = "GPU 滤镜";
+
+"Enable GLSL" = "启用GLSL";
+"Enable HDR" = "启用HDR";
+
+"BGM" = "BGM音源";
+"CD Source" = "CD音源";
+"Music Volume" = "音乐音量";
+"SFX Volume" = "音效音量";
+"Stereo" = "立体声";
+"Output SampleRate" = "采样率";
+"SSRC Quality" = "SSRC质量";
+"OPL Sample Rate" = "OPL采样率";
+"Audio Buffer Size" = "缓冲区";
+"SurroundOPL" = "OPL环绕模式";
+
+"Logging Level" = "日志记录级别";
+"Log File" = "日志文件";

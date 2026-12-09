@@ -21,6 +21,15 @@
 
 #define UIKitLocalizedString(key) [[NSBundle bundleWithIdentifier:@"com.apple.UIKit"] localizedStringForKey:key value:@"" table:nil]
 
+/* The settings table is built here instead of in a storyboard; these are the
+ * metrics its layout used to come from. */
+static const NSInteger kSettingsSectionCount = 6;
+static const CGFloat kSettingsRowHeight      = 44.0;
+static const CGFloat kSettingsHeaderHeight   = 18.0;
+static const CGFloat kSettingsFooterHeight   = 18.0;
+static const CGFloat kSettingsControlWidth   = 194.0; /* text fields and sliders */
+static const CGFloat kSettingsTextEdge       = 8.0;  /* text fields stop short of the edge */
+
 @implementation SettingsTableViewController {
     NSArray *AudioSampleRates;
     NSArray *AudioBufferSizes;
@@ -46,42 +55,40 @@
     
     AbstractActionSheetPicker *picker;
     
-    IBOutlet UIView *transitionView;
+    UILabel *lblResourceStatus;
     
-    IBOutlet UILabel *lblResourceStatus;
+    UILabel *lblLanguageFile;
+    UILabel *lblFontFile;
     
-    IBOutlet UILabel *lblLanguageFile;
-    IBOutlet UILabel *lblFontFile;
+    UISwitch *toggleTouchScreenOverlay;
+    UISwitch *toggleKeepAspect;
+    UISwitch *toggleSmoothScaling;
     
-    IBOutlet UISwitch *toggleTouchScreenOverlay;
-    IBOutlet UISwitch *toggleKeepAspect;
-    IBOutlet UISwitch *toggleSmoothScaling;
+    UISwitch *toggleGPU;
+    UILabel *lblFilter;
+    UISwitch *toggleGLSL;
+    UISwitch *toggleHDR;
+    UILabel *lblShader;
+    UITextField *textTextureWidth;
+    UITextField *textTextureHeight;
     
-    IBOutlet UISwitch *toggleGPU;
-    IBOutlet UILabel *lblFilter;
-    IBOutlet UISwitch *toggleGLSL;
-    IBOutlet UISwitch *toggleHDR;
-    IBOutlet UILabel *lblShader;
-    IBOutlet UITextField *textTextureWidth;
-    IBOutlet UITextField *textTextureHeight;
+    UILabel *lblMusicType;
+    UILabel *lblSynthesizer;
+    UILabel *lblOPLCore;
+    UILabel *lblSynthParam;
+    UILabel *lblOPLChip;
+    UILabel *lblOPLRate;
+    UILabel *lblCDAudioSource;
+    UISwitch *toggleStereo;
+    UISwitch *toggleSurroundOPL;
+    UILabel *lblResampleRate;
+    UILabel *lblAudioBufferSize;
+    UISlider *sliderResampleQuality;
+    UISlider *sliderMusicVolume;
+    UISlider *sliderSFXVolume;
     
-    IBOutlet UILabel *lblMusicType;
-    IBOutlet UILabel *lblSynthesizer;
-    IBOutlet UILabel *lblOPLCore;
-    IBOutlet UILabel *lblSynthParam;
-    IBOutlet UILabel *lblOPLChip;
-    IBOutlet UILabel *lblOPLRate;
-    IBOutlet UILabel *lblCDAudioSource;
-    IBOutlet UISwitch *toggleStereo;
-    IBOutlet UISwitch *toggleSurroundOPL;
-    IBOutlet UILabel *lblResampleRate;
-    IBOutlet UILabel *lblAudioBufferSize;
-    IBOutlet UISlider *sliderResampleQuality;
-    IBOutlet UISlider *sliderMusicVolume;
-    IBOutlet UISlider *sliderSFXVolume;
-    
-    IBOutlet UILabel *lblLogLevel;
-    IBOutlet UITextField *textLogFile;
+    UILabel *lblLogLevel;
+    UITextField *textLogFile;
 }
 
 - (BOOL)includedInList:(NSArray*)array name:(NSString *)filename {
@@ -92,16 +99,199 @@
     return NO;
 }
 
+#pragma mark - UI built in code
+
+/* The table was a static table in the storyboard; every row below is built by
+ * cellForRow:, so the rows shown depend only on the configuration. */
+- (void)configureTableView {
+    UITableView *tableView = self.tableView;
+    tableView.dataSource = self;
+    tableView.delegate = self;
+    tableView.rowHeight = kSettingsRowHeight;
+    tableView.sectionHeaderHeight = kSettingsHeaderHeight;
+    tableView.sectionFooterHeight = kSettingsFooterHeight;
+    tableView.alwaysBounceVertical = YES;
+    tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+}
+
+/* The controls outlive the cells that host them, so they are created once and
+ * reused by every cellForRow: pass. */
+- (void)setupControls {
+    lblResourceStatus = [self newValueLabel];
+    lblResourceStatus.text = NSLocalizedString(@"iTunes File Sharing", nil);
+    lblLanguageFile = [self newValueLabel];
+    lblFontFile = [self newValueLabel];
+    lblFilter = [self newValueLabel];
+    lblShader = [self newValueLabel];
+    lblMusicType = [self newValueLabel];
+    lblSynthesizer = [self newValueLabel];
+    lblSynthesizer.text = NSLocalizedString(@"OPL Synthesizer", nil);
+    lblSynthParam = [self newValueLabel];
+    lblSynthParam.text = NSLocalizedString(@"OPL Chip", nil);
+    lblOPLCore = [self newValueLabel];
+    lblOPLChip = [self newValueLabel];
+    lblOPLRate = [self newValueLabel];
+    lblCDAudioSource = [self newValueLabel];
+    lblResampleRate = [self newValueLabel];
+    lblAudioBufferSize = [self newValueLabel];
+    lblLogLevel = [self newValueLabel];
+
+    toggleTouchScreenOverlay = [self newSwitch];
+    toggleKeepAspect = [self newSwitch];
+    toggleSmoothScaling = [self newSwitch];
+    toggleStereo = [self newSwitch];
+    toggleSurroundOPL = [self newSwitch];
+    toggleHDR = [self newSwitch];
+
+    toggleGPU = [self newSwitch];
+    [toggleGPU addTarget:self action:@selector(GPUToggled:) forControlEvents:UIControlEventValueChanged];
+    toggleGLSL = [self newSwitch];
+    [toggleGLSL addTarget:self action:@selector(GLSLToggled:) forControlEvents:UIControlEventValueChanged];
+
+    textTextureWidth = [self newTextField];
+    textTextureWidth.keyboardType = UIKeyboardTypeDecimalPad;
+    textTextureHeight = [self newTextField];
+    textTextureHeight.keyboardType = UIKeyboardTypeDecimalPad;
+    textLogFile = [self newTextField];
+
+    sliderMusicVolume = [self newVolumeSlider];
+    sliderSFXVolume = [self newVolumeSlider];
+    sliderResampleQuality = [self newSliderWithMaximum:4.0 value:4.0];
+}
+
+- (UILabel *)newValueLabel {
+    UILabel *label = [[UILabel alloc] init];
+    label.opaque = NO;
+    label.userInteractionEnabled = NO;
+    label.font = [UIFont systemFontOfSize:15.0];
+    label.textAlignment = NSTextAlignmentRight;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.textColor = [UIColor darkTextColor];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    return label;
+}
+
+- (UISwitch *)newSwitch {
+    UISwitch *toggle = [[UISwitch alloc] init];
+    toggle.translatesAutoresizingMaskIntoConstraints = NO;
+    return toggle;
+}
+
+- (UITextField *)newTextField {
+    UITextField *field = [[UITextField alloc] init];
+    field.borderStyle = UITextBorderStyleRoundedRect;
+    field.textAlignment = NSTextAlignmentRight;
+    field.translatesAutoresizingMaskIntoConstraints = NO;
+    return field;
+}
+
+- (UISlider *)newVolumeSlider {
+    return [self newSliderWithMaximum:100.0 value:100.0];
+}
+
+- (UISlider *)newSliderWithMaximum:(float)maximum value:(float)value {
+    UISlider *slider = [[UISlider alloc] init];
+    slider.minimumValue = 0.0;
+    slider.maximumValue = maximum;
+    slider.value = value;
+    slider.translatesAutoresizingMaskIntoConstraints = NO;
+    return slider;
+}
+
+/* The caption on the left of every row. */
+- (UILabel *)addTitle:(NSString *)title toCell:(UITableViewCell *)cell {
+    UILabel *label = [[UILabel alloc] init];
+    label.opaque = NO;
+    label.userInteractionEnabled = NO;
+    label.font = [UIFont systemFontOfSize:17.0];
+    label.textAlignment = NSTextAlignmentNatural;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.text = title;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [cell.contentView addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+        [label.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+    ]];
+    return label;
+}
+
+/* A row with a caption and a value that a picker changes. Rows like these are
+ * selectable; rows with a control of their own are not. */
+- (UITableViewCell *)rowWithTitle:(NSString *)title value:(UILabel *)value {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil];
+    [self addTitle:title toCell:cell];
+    [cell.contentView addSubview:value];
+    [NSLayoutConstraint activateConstraints:@[
+        [value.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+        [value.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+    ]];
+    return cell;
+}
+
+- (UITableViewCell *)rowWithTitle:(NSString *)title toggle:(UISwitch *)toggle {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    UILabel *caption = [self addTitle:title toCell:cell];
+    [cell.contentView addSubview:toggle];
+    [NSLayoutConstraint activateConstraints:@[
+        [toggle.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+        [toggle.centerYAnchor constraintEqualToAnchor:caption.centerYAnchor],
+    ]];
+    return cell;
+}
+
+- (UITableViewCell *)rowWithTitle:(NSString *)title field:(UITextField *)field {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil];
+    UILabel *caption = [self addTitle:title toCell:cell];
+    [cell.contentView addSubview:field];
+    [NSLayoutConstraint activateConstraints:@[
+        [field.widthAnchor constraintEqualToConstant:kSettingsControlWidth],
+        [field.centerYAnchor constraintEqualToAnchor:caption.centerYAnchor],
+        [cell.contentView.trailingAnchor constraintEqualToAnchor:field.trailingAnchor constant:kSettingsTextEdge],
+    ]];
+    return cell;
+}
+
+- (UITableViewCell *)rowWithTitle:(NSString *)title slider:(UISlider *)slider {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    UILabel *caption = [self addTitle:title toCell:cell];
+    [cell.contentView addSubview:slider];
+    [NSLayoutConstraint activateConstraints:@[
+        [slider.widthAnchor constraintEqualToConstant:kSettingsControlWidth],
+        [slider.centerYAnchor constraintEqualToAnchor:caption.centerYAnchor],
+        [slider.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+    ]];
+    return cell;
+}
+
+#pragma mark - View life cycle
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    [transitionView setFrame:self.view.frame];
-    
+
     UILabel* tlabel=[[UILabel alloc] initWithFrame:CGRectMake(0,0, 300, 40)];
     tlabel.text=[NSString stringWithUTF8String:PAL_GIT_REVISION];
     tlabel.backgroundColor =[UIColor clearColor];
     tlabel.adjustsFontSizeToFitWidth=YES;
     self.navigationItem.titleView=tlabel;
-    
+
+    self.navigationItem.leftBarButtonItem =
+        [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Discard", nil)
+                                        style:UIBarButtonItemStylePlain
+                                       target:self
+                                       action:@selector(btnDefaultClicked:)];
+    self.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Confirm", nil)
+                                        style:UIBarButtonItemStylePlain
+                                       target:self
+                                       action:@selector(btnConfirmClicked:)];
+
     AudioSampleRates = @[ @"11025", @"22050", @"44100", @"48000", @"49716" ];
     AudioBufferSizes = @[ @"512", @"1024", @"2048", @"4096", @"8192" ];
     OPLSampleRates = @[ @"12429", @"24858", @"49716", @"11025", @"22050", @"44100" ];
@@ -113,10 +303,13 @@
     LogLevels = @[ @"VERBOSE", @"DEBUG", @"INFO", @"WARNING", @"ERROR", @"FATAL" ];
     GPUFilters = @[ @"none", @"crt", @"cartoon", @"reverse" ];
 
+    [self configureTableView];
+    [self setupControls];
+
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard)];
     tap.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:tap];
-    
+
     UIRefreshControl *refreshController = [[UIRefreshControl alloc] init];
     [refreshController addTarget:self action:@selector(handleRefresh:) forControlEvents:UIControlEventValueChanged];
     [self.tableView addSubview:refreshController];
@@ -261,8 +454,13 @@ typedef void(^SelectedBlock)(NSString *selected);
                                                    origin:origin];
 }
 
+#pragma mark - Table view data source
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return kSettingsSectionCount;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    //need manually sync with storyboard...
     int rows = 1;
     switch(section) {
         case 0:
@@ -297,6 +495,72 @@ typedef void(^SelectedBlock)(NSString *selected);
     }
     return rows;
 }
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    switch(section) {
+        case 0:
+            return NSLocalizedString(@"General", nil);
+        case 1:
+            return NSLocalizedString(@"Localization", nil);
+        case 2:
+            return NSLocalizedString(@"Display", nil);
+        case 3:
+            return NSLocalizedString(@"Filter", nil);
+        case 4:
+            return NSLocalizedString(@"Audio", nil);
+        case 5:
+            return NSLocalizedString(@"Logging", nil);
+        default:
+            return nil;
+    }
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    switch(indexPath.section) {
+        case 0: /* General */
+            return [self rowWithTitle:NSLocalizedString(@"Game Resource", nil) value:lblResourceStatus];
+        case 1: /* Localization */
+            if( indexPath.row == 0 )
+                return [self rowWithTitle:NSLocalizedString(@"Localization File", nil) value:lblLanguageFile];
+            return [self rowWithTitle:NSLocalizedString(@"Font File", nil) value:lblFontFile];
+        case 2: /* Display */
+            switch(indexPath.row) {
+                case 0: return [self rowWithTitle:NSLocalizedString(@"Touch Overlay", nil) toggle:toggleTouchScreenOverlay];
+                case 1: return [self rowWithTitle:NSLocalizedString(@"Keep Aspect", nil) toggle:toggleKeepAspect];
+                case 2: return [self rowWithTitle:NSLocalizedString(@"Texture Width", nil) field:textTextureWidth];
+                case 3: return [self rowWithTitle:NSLocalizedString(@"Texture Height", nil) field:textTextureHeight];
+                case 4: return [self rowWithTitle:NSLocalizedString(@"Smooth Scaling", nil) toggle:toggleSmoothScaling];
+                case 5: return [self rowWithTitle:NSLocalizedString(@"GPU Rendering", nil) toggle:toggleGPU];
+                default: return [self rowWithTitle:NSLocalizedString(@"GPU Filter", nil) value:lblFilter];
+            }
+        case 3: /* Filter */
+            switch(indexPath.row) {
+                case 0: return [self rowWithTitle:NSLocalizedString(@"Enable GLSL", nil) toggle:toggleGLSL];
+                case 1: return [self rowWithTitle:NSLocalizedString(@"Enable HDR", nil) toggle:toggleHDR];
+                default: return [self rowWithTitle:NSLocalizedString(@"Shader", nil) value:lblShader];
+            }
+        case 4: /* Audio */
+            switch(indexPath.row) {
+                case 0: return [self rowWithTitle:NSLocalizedString(@"BGM", nil) value:lblMusicType];
+                case 1: return [self rowWithTitle:NSLocalizedString(@"CD Source", nil) value:lblCDAudioSource];
+                case 2: return [self rowWithTitle:NSLocalizedString(@"Music Volume", nil) slider:sliderMusicVolume];
+                case 3: return [self rowWithTitle:NSLocalizedString(@"SFX Volume", nil) slider:sliderSFXVolume];
+                case 4: return [self rowWithTitle:NSLocalizedString(@"Stereo", nil) toggle:toggleStereo];
+                case 5: return [self rowWithTitle:NSLocalizedString(@"Output SampleRate", nil) value:lblResampleRate];
+                case 6: return [self rowWithTitle:NSLocalizedString(@"SSRC Quality", nil) slider:sliderResampleQuality];
+                case 7: return [self rowWithTitle:lblSynthesizer.text value:lblOPLCore];
+                case 8: return [self rowWithTitle:lblSynthParam.text value:lblOPLChip];
+                case 9: return [self rowWithTitle:NSLocalizedString(@"OPL Sample Rate", nil) value:lblOPLRate];
+                case 10: return [self rowWithTitle:NSLocalizedString(@"Audio Buffer Size", nil) value:lblAudioBufferSize];
+                default: return [self rowWithTitle:NSLocalizedString(@"SurroundOPL", nil) toggle:toggleSurroundOPL];
+            }
+        default: /* Logging */
+            if( indexPath.row == 0 )
+                return [self rowWithTitle:NSLocalizedString(@"Logging Level", nil) value:lblLogLevel];
+            return [self rowWithTitle:NSLocalizedString(@"Log File", nil) field:textLogFile];
+    }
+}
+
 // GLSL filters are drawn through OpenGL, so the game cannot use the GPU backend with them.
 // Turning on either switch turns the other off.
 - (IBAction)GLSLToggled:(id)sender {
@@ -511,3 +775,5 @@ typedef void(^SelectedBlock)(NSString *selected);
 }
 
 @end
+
+/* vi: set ts=4 sw=4 expandtab: */
