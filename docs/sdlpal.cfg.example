@@ -11,18 +11,21 @@
 #           Significant if the GamePath cannot write.
 #SavePath=.
 
-# CD: Indicates which type of CD audio source to use. Valid types include 'RAW',
-#     'OGG' and 'MP3'. 'RAW' means use the SDL 1.2's CDAudio API (default when
-#     compiled with SDL 1.2), 'OGG' means use files named as '100xx.ogg' inside
-#     the 'ogg' directory (default when compiled with SDL 2.0), while 'MP3'
-#     means use files named as '100xx.mp3' inside the 'mp3' directory.
-#CD=OGG
+# CD: Indicates which type of CD audio source to use. Valid types include 'NONE'
+#     (default), 'RAW', 'OGG', 'MP3' and 'OPUS'. 'NONE' means no CD audio, 'RAW'
+#     means use the SDL 1.2's CDAudio API, 'OGG' means use files named as
+#     '100xx.ogg' inside the 'ogg' directory, 'MP3' means use files named as
+#     '100xx.mp3' inside the 'mp3' directory, while 'OPUS' means use files named
+#     as '100xx.opus' inside the 'opus' directory.
+#CD=NONE
 
 # MUSIC: Indicates which type of music source to use. Valid types include 
-#        'RIX', 'MIDI', 'OGG' and 'MP3'. 'RIX' means use the RIX music (default),
-#        'MIDI' means midi (either in 'mus.mkf' or inside 'musics' directory),
-#        'OGG' means use files named as 'xx.ogg' inside the 'ogg' directory, while
-#        'MP3' means use files named as 'xx.mp3' inside the 'mp3' directory.
+#        'RIX', 'MIDI', 'OGG', 'MP3' and 'OPUS'. 'RIX' means use the RIX music
+#        (default), 'MIDI' means midi (either in 'mus.mkf' or inside 'musics'
+#        directory), 'OGG' means use files named as 'xx.ogg' inside the 'ogg'
+#        directory, 'MP3' means use files named as 'xx.mp3' inside the 'mp3'
+#        directory, while 'OPUS' means use files named as 'xx.opus' inside the
+#        'opus' directory.
 #Music=RIX
 
 # RIXExtraInit: Indicate extra OPL command sequence to insert before each loop start.
