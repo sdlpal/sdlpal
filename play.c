@@ -509,6 +509,307 @@ PAL_Search(
    }
 }
 
+#define PAL_MOVE_INTERP_STEPS       4
+#define PAL_MOVE_INTERP_FPS         30
+#define PAL_MOVE_INTERP_ACTION_KEYS \
+   (kKeyMenu | kKeyUseItem | kKeyThrowItem | kKeyForce | kKeyStatus | kKeySearch | kKeyFlee)
+
+static DWORD s_dwAvgMoveDrawMs = 0;
+static BOOL  s_fMoveInterpThrottled = FALSE;
+
+static inline void
+PAL_UpdateMoveDrawCost(
+   DWORD dwDrawMs
+)
+{
+   if (s_dwAvgMoveDrawMs == 0)
+   {
+      s_dwAvgMoveDrawMs = dwDrawMs > 36 ? 36 : dwDrawMs;
+   }
+   else
+   {
+      s_dwAvgMoveDrawMs = (s_dwAvgMoveDrawMs * 3 + dwDrawMs + 2) / 4;
+   }
+   if (!s_fMoveInterpThrottled && s_dwAvgMoveDrawMs > 54)
+   {
+      s_fMoveInterpThrottled = TRUE;
+   }
+   else if (s_fMoveInterpThrottled && s_dwAvgMoveDrawMs <= 42)
+   {
+      s_fMoveInterpThrottled = FALSE;
+   }
+}
+
+static inline int
+PAL_InterpLinear(
+   int prev,
+   int curr,
+   int step
+)
+{
+   int d = curr - prev;
+   return prev + (d * step + (d >= 0 ? PAL_MOVE_INTERP_STEPS / 2 : -(PAL_MOVE_INTERP_STEPS / 2))) / PAL_MOVE_INTERP_STEPS;
+}
+
+VOID
+PAL_MoveInterpBegin(
+   PAL_MOVE_INTERP *lpState
+)
+{
+   int iMaxParty = MAX_PLAYABLE_PLAYER_ROLES < PAL_MOVE_INTERP_MAX_PARTY ?
+      MAX_PLAYABLE_PLAYER_ROLES : PAL_MOVE_INTERP_MAX_PARTY;
+
+   lpState->fActive = gConfig.fSmoothMovement;
+   if (!lpState->fActive)
+   {
+      return;
+   }
+
+   lpState->dwFrameStart = SDL_GetTicks();
+   lpState->wPrevScene = gpGlobals->wNumScene;
+   lpState->iPrevVpX = PAL_X(gpGlobals->viewport);
+   lpState->iPrevVpY = PAL_Y(gpGlobals->viewport);
+   lpState->iPrevPartyCount = (int)gpGlobals->wMaxPartyMemberIndex + 1 + gpGlobals->nFollower;
+   if (lpState->iPrevPartyCount > iMaxParty)
+   {
+      lpState->iPrevPartyCount = iMaxParty;
+   }
+   for (int i = 0; i < lpState->iPrevPartyCount; i++)
+   {
+      lpState->iPrevPartyWX[i] = lpState->iPrevVpX + gpGlobals->rgParty[i].x;
+      lpState->iPrevPartyWY[i] = lpState->iPrevVpY + gpGlobals->rgParty[i].y;
+   }
+
+   lpState->iEvtFirst = 0;
+   lpState->iEvtCount = 0;
+   if (lpState->wPrevScene >= 1 && lpState->wPrevScene < MAX_SCENES)
+   {
+      int iEvtLast = gpGlobals->g.rgScene[lpState->wPrevScene].wEventObjectIndex;
+      lpState->iEvtFirst = gpGlobals->g.rgScene[lpState->wPrevScene - 1].wEventObjectIndex;
+      if (iEvtLast > gpGlobals->g.nEventObject) iEvtLast = gpGlobals->g.nEventObject;
+      if (lpState->iEvtFirst >= 0 && iEvtLast > lpState->iEvtFirst)
+      {
+         lpState->iEvtCount = iEvtLast - lpState->iEvtFirst;
+         if (lpState->iEvtCount > PAL_MOVE_INTERP_MAX_EVENTS)
+         {
+            lpState->iEvtCount = PAL_MOVE_INTERP_MAX_EVENTS;
+         }
+         for (int k = 0; k < lpState->iEvtCount; k++)
+         {
+            LPEVENTOBJECT e = &gpGlobals->g.lprgEventObject[lpState->iEvtFirst + k];
+            lpState->rgPrevEvtX[k] = e->x;
+            lpState->rgPrevEvtY[k] = e->y;
+            lpState->rgPrevEvtVis[k] = (e->sState > 0 && e->sVanishTime == 0) ? 1 : 0;
+         }
+      }
+   }
+}
+
+BOOL
+PAL_MoveInterpPresent(
+   const PAL_MOVE_INTERP *lpState,
+   BOOL                   fAbortOnKeys
+)
+{
+   if (!lpState->fActive || !gConfig.fSmoothMovement)
+   {
+      PAL_MakeScene();
+      VIDEO_UpdateScreen(NULL);
+      return TRUE;
+   }
+
+   //
+   // Draw-time movement interpolation (4 uniform sub-frames at 30 FPS with
+   // exact (+-4, +-2) px steps). Logical coordinates are only substituted
+   // during drawing and restored immediately afterward so events, menus,
+   // saves and scripts stay 100% untouched at the original 10 Hz logic rate.
+   //
+   int iCurrVpX = PAL_X(gpGlobals->viewport), iCurrVpY = PAL_Y(gpGlobals->viewport);
+   int iVpDX = iCurrVpX - lpState->iPrevVpX, iVpDY = iCurrVpY - lpState->iPrevVpY;
+   int iMaxParty = MAX_PLAYABLE_PLAYER_ROLES < PAL_MOVE_INTERP_MAX_PARTY ?
+      MAX_PLAYABLE_PLAYER_ROLES : PAL_MOVE_INTERP_MAX_PARTY;
+   BOOL fDidInterp = FALSE, fAborted = FALSE;
+#if SDL_VERSION_ATLEAST(2,0,0)
+   Uint64 uFreq = SDL_GetPerformanceFrequency();
+   Uint64 uStepTicks = uFreq / PAL_MOVE_INTERP_FPS;
+   Uint64 uInterpStart = 0;
+#else
+   DWORD dwInterpStart = 0;
+#endif
+
+   if (gpGlobals->wNumScene == lpState->wPrevScene && !gpGlobals->fNeedToFadeIn &&
+       !VIDEO_IsShaking() &&
+       (!fAbortOnKeys || !(g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)) &&
+       (iVpDX != 0 || iVpDY != 0) && abs(iVpDX) <= 48 && abs(iVpDY) <= 24 &&
+       SDL_GetTicks() - lpState->dwFrameStart < 35 &&
+       !s_fMoveInterpThrottled)
+   {
+      PAL_POS currViewport = gpGlobals->viewport;
+      int iCurrPartyCount = (int)gpGlobals->wMaxPartyMemberIndex + 1 + gpGlobals->nFollower;
+      int iPartyInterpCount;
+      SHORT rgCurrPartyX[PAL_MOVE_INTERP_MAX_PARTY], rgCurrPartyY[PAL_MOVE_INTERP_MAX_PARTY];
+      SHORT rgCurrEvtX[PAL_MOVE_INTERP_MAX_EVENTS], rgCurrEvtY[PAL_MOVE_INTERP_MAX_EVENTS];
+      BYTE rgInterpEvt[PAL_MOVE_INTERP_MAX_EVENTS];
+
+      if (iCurrPartyCount > iMaxParty) iCurrPartyCount = iMaxParty;
+      iPartyInterpCount = lpState->iPrevPartyCount < iCurrPartyCount ? lpState->iPrevPartyCount : iCurrPartyCount;
+      for (int i = 0; i < iPartyInterpCount; i++)
+      {
+         rgCurrPartyX[i] = gpGlobals->rgParty[i].x;
+         rgCurrPartyY[i] = gpGlobals->rgParty[i].y;
+      }
+      for (int k = 0; k < lpState->iEvtCount; k++)
+      {
+         LPEVENTOBJECT e = &gpGlobals->g.lprgEventObject[lpState->iEvtFirst + k];
+         int edx = e->x - lpState->rgPrevEvtX[k], edy = e->y - lpState->rgPrevEvtY[k];
+         rgCurrEvtX[k] = e->x;
+         rgCurrEvtY[k] = e->y;
+         rgInterpEvt[k] = (lpState->rgPrevEvtVis[k] && e->sState > 0 && e->sVanishTime == 0 &&
+            (edx != 0 || edy != 0) && abs(edx) <= 48 && abs(edy) <= 24) ? 1 : 0;
+      }
+
+      fDidInterp = TRUE;
+#if SDL_VERSION_ATLEAST(2,0,0)
+      uInterpStart = SDL_GetPerformanceCounter();
+#else
+      dwInterpStart = SDL_GetTicks();
+#endif
+
+      for (int step = 1; step < PAL_MOVE_INTERP_STEPS; step++)
+      {
+         int ix = PAL_InterpLinear(lpState->iPrevVpX, iCurrVpX, step);
+         int iy = PAL_InterpLinear(lpState->iPrevVpY, iCurrVpY, step);
+         gpGlobals->viewport = PAL_XY(ix, iy);
+         for (int i = 0; i < iPartyInterpCount; i++)
+         {
+            int cwx = iCurrVpX + rgCurrPartyX[i], cwy = iCurrVpY + rgCurrPartyY[i];
+            if (abs(cwx - lpState->iPrevPartyWX[i]) <= 48 && abs(cwy - lpState->iPrevPartyWY[i]) <= 32)
+            {
+               gpGlobals->rgParty[i].x = (SHORT)(PAL_InterpLinear(lpState->iPrevPartyWX[i], cwx, step) - ix);
+               gpGlobals->rgParty[i].y = (SHORT)(PAL_InterpLinear(lpState->iPrevPartyWY[i], cwy, step) - iy);
+            }
+         }
+         for (int k = 0; k < lpState->iEvtCount; k++)
+         {
+            if (rgInterpEvt[k])
+            {
+               LPEVENTOBJECT e = &gpGlobals->g.lprgEventObject[lpState->iEvtFirst + k];
+               e->x = (SHORT)PAL_InterpLinear(lpState->rgPrevEvtX[k], rgCurrEvtX[k], step);
+               e->y = (SHORT)PAL_InterpLinear(lpState->rgPrevEvtY[k], rgCurrEvtY[k], step);
+            }
+         }
+
+         DWORD dwDrawStart = SDL_GetTicks();
+         PAL_SetSceneInterpolating(TRUE);
+         PAL_MakeScene();
+         VIDEO_UpdateScreen(NULL);
+         PAL_SetSceneInterpolating(FALSE);
+         PAL_UpdateMoveDrawCost(SDL_GetTicks() - dwDrawStart);
+
+         gpGlobals->viewport = currViewport;
+         for (int i = 0; i < iPartyInterpCount; i++)
+         {
+            gpGlobals->rgParty[i].x = rgCurrPartyX[i];
+            gpGlobals->rgParty[i].y = rgCurrPartyY[i];
+         }
+         for (int k = 0; k < lpState->iEvtCount; k++)
+         {
+            if (rgInterpEvt[k])
+            {
+               LPEVENTOBJECT e = &gpGlobals->g.lprgEventObject[lpState->iEvtFirst + k];
+               e->x = rgCurrEvtX[k];
+               e->y = rgCurrEvtY[k];
+            }
+         }
+
+         PAL_ProcessEvent();
+#if SDL_VERSION_ATLEAST(2,0,0)
+         {
+            Uint64 uNextSub = uInterpStart + (Uint64)step * uStepTicks;
+            while (SDL_GetPerformanceCounter() < uNextSub)
+            {
+               if (gpGlobals->wNumScene != lpState->wPrevScene || gpGlobals->fEnteringScene ||
+                   gpGlobals->fNeedToFadeIn || gpGlobals->viewport != currViewport ||
+                   (fAbortOnKeys && (g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)))
+               {
+                  fAborted = TRUE;
+                  break;
+               }
+               PAL_ProcessEvent();
+               SDL_Delay(1);
+            }
+         }
+#else
+         {
+            DWORD dwNextSub = dwInterpStart + (DWORD)(step * 1000 / PAL_MOVE_INTERP_FPS);
+            while (!SDL_TICKS_PASSED(SDL_GetTicks(), dwNextSub))
+            {
+               if (gpGlobals->wNumScene != lpState->wPrevScene || gpGlobals->fEnteringScene ||
+                   gpGlobals->fNeedToFadeIn || gpGlobals->viewport != currViewport ||
+                   (fAbortOnKeys && (g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)))
+               {
+                  fAborted = TRUE;
+                  break;
+               }
+               PAL_ProcessEvent();
+               SDL_Delay(1);
+            }
+         }
+#endif
+         if (gpGlobals->fEnteringScene || gpGlobals->wNumScene != lpState->wPrevScene)
+         {
+            return FALSE;
+         }
+         if (fAborted || gpGlobals->fNeedToFadeIn || gpGlobals->viewport != currViewport ||
+             (fAbortOnKeys && (g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)))
+         {
+            fAborted = TRUE;
+            break;
+         }
+      }
+   }
+
+   BOOL fWasFadeIn = gpGlobals->fNeedToFadeIn;
+   DWORD dwDrawStart = SDL_GetTicks();
+   PAL_MakeScene();
+   VIDEO_UpdateScreen(NULL);
+   if (!fWasFadeIn)
+   {
+      PAL_UpdateMoveDrawCost(SDL_GetTicks() - dwDrawStart);
+   }
+
+   if (fDidInterp && !fAborted && !fWasFadeIn)
+   {
+      PAL_ProcessEvent();
+#if SDL_VERSION_ATLEAST(2,0,0)
+      Uint64 uFinal = uInterpStart + (Uint64)PAL_MOVE_INTERP_STEPS * uStepTicks;
+      while (SDL_GetPerformanceCounter() < uFinal)
+      {
+         if (gpGlobals->wNumScene != lpState->wPrevScene || gpGlobals->fEnteringScene ||
+             (fAbortOnKeys && (g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)))
+         {
+            break;
+         }
+         PAL_ProcessEvent();
+         SDL_Delay(1);
+      }
+#else
+      DWORD dwFinal = dwInterpStart + (DWORD)(PAL_MOVE_INTERP_STEPS * 1000 / PAL_MOVE_INTERP_FPS);
+      while (!SDL_TICKS_PASSED(SDL_GetTicks(), dwFinal))
+      {
+         if (gpGlobals->wNumScene != lpState->wPrevScene || gpGlobals->fEnteringScene ||
+             (fAbortOnKeys && (g_InputState.dwKeyPress & PAL_MOVE_INTERP_ACTION_KEYS)))
+         {
+            break;
+         }
+         PAL_ProcessEvent();
+         SDL_Delay(1);
+      }
+#endif
+   }
+   return TRUE;
+}
+
 VOID
 PAL_StartFrame(
    VOID
@@ -528,6 +829,9 @@ PAL_StartFrame(
 
 --*/
 {
+   PAL_MOVE_INTERP interp;
+   PAL_MoveInterpBegin(&interp);
+
    //
    // Run the game logic of one frame
    //
@@ -545,8 +849,10 @@ PAL_StartFrame(
    //
    // Update the scene
    //
-   PAL_MakeScene();
-   VIDEO_UpdateScreen(NULL);
+   if (!PAL_MoveInterpPresent(&interp, TRUE))
+   {
+      return;
+   }
 
    if (g_InputState.dwKeyPress & kKeyMenu)
    {

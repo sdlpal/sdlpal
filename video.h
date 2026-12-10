@@ -143,6 +143,11 @@ VIDEO_ShakeScreen(
    WORD           wShakeLevel
 );
 
+BOOL
+VIDEO_IsShaking(
+   VOID
+);
+
 VOID
 VIDEO_SwitchScreen(
    WORD           wSpeed
