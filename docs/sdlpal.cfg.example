@@ -40,6 +40,20 @@
 #               `CLI midifile` syntax.
 #MIDIClient=14.0
 
+# MIDISynth: Indicates which MIDI synthesizer to use. Valid types include
+#            'native' (default), 'timidity' and 'tinysoundfont'. 'native' means
+#            the platform's MIDI player, 'timidity' means the built-in TiMidity
+#            synthesizer with GUS patches, and 'tinysoundfont' means the
+#            built-in TinySoundFont synthesizer with an SF2 sound font. Both
+#            'timidity' and 'tinysoundfont' need SoundBank set to an existing
+#            file, otherwise SDLPAL falls back to 'native'.
+#MIDISynth=native
+
+# SoundBank: Indicates the sound bank used by MIDISynth. For 'timidity' this
+#            is a TiMidity configuration file (e.g. timidity.cfg), for
+#            'tinysoundfont' it is an SF2 sound font file.
+#SoundBank=timidity.cfg
+
 # OPLCore: Indicates the OPL emulator core to use. Valid types include 'DBFLT'
 #          (default), 'MAME', 'DBINT' and 'NUKED'.
 #OPLCore=DBFLT
